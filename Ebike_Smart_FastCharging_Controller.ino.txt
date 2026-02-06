@@ -1,0 +1,64 @@
+// Ebike_Smart_FastCharging_Controller.ino
+// CC–CV charger control prototype with temperature safety
+
+const int currentSensePin = A0;   // charger current sense
+const int voltageSensePin = A1;   // battery voltage sense
+const int tempSensePin    = A2;   // battery temperature (NTC)
+const int pwmChargerPin  = 9;    // PWM to charger control
+
+float targetCurrent_A = 5.0;     // CC mode current
+float targetVoltage_V = 54.6;    // CV mode for 13S Li-ion (example)
+float maxTemp_C = 45.0;
+
+float readVoltage() {
+  int adc = analogRead(voltageSensePin);
+  return (adc * 5.0 / 1023.0) * 11.0; // example divider scale
+}
+
+float readCurrent() {
+  int adc = analogRead(currentSensePin);
+  return (adc * 5.0 / 1023.0) * 10.0; // example scale
+}
+
+float readTempC() {
+  int adc = analogRead(tempSensePin);
+  float v = adc * 5.0 / 1023.0;
+  return v * 100.0; // simple NTC approximation
+}
+
+void setup() {
+  pinMode(pwmChargerPin, OUTPUT);
+  Serial.begin(9600);
+  Serial.println("E-Bike Smart CC-CV Charger");
+}
+
+void loop() {
+  float Vbatt = readVoltage();
+  float Ichg  = readCurrent();
+  float Tbat  = readTempC();
+
+  bool cvMode = (Vbatt >= targetVoltage_V);
+
+  int pwm = 0;
+
+  if (Tbat > maxTemp_C) {
+    pwm = 0; // safety cutoff
+    Serial.println("TEMP HIGH! Charging paused.");
+  } else if (!cvMode) {
+    // CC mode: regulate current
+    pwm = constrain(map(Ichg * 100, 0, targetCurrent_A * 100, 220, 120), 100, 220);
+  } else {
+    // CV mode: regulate voltage near full
+    pwm = constrain(map(Vbatt * 10, (int)(targetVoltage_V * 10) - 20, (int)(targetVoltage_V * 10), 180, 120), 120, 180);
+  }
+
+  analogWrite(pwmChargerPin, pwm);
+
+  Serial.print("V: "); Serial.print(Vbatt,2);
+  Serial.print("V | I: "); Serial.print(Ichg,2);
+  Serial.print("A | T: "); Serial.print(Tbat,1);
+  Serial.print("C | Mode: ");
+  Serial.println(cvMode ? "CV" : "CC");
+
+  delay(700);
+}
